@@ -1,0 +1,142 @@
+<!doctype html>
+
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Real-Time Yozish Havolasi</title>
+  <style>
+    body { margin:0; font-family: Inter, sans-serif; background: linear-gradient(135deg, #dff1ff, #ffffff 40%); display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 20px; }
+    .card { width: 100%; max-width: 750px; background: white; padding: 25px; border-radius: 20px; box-shadow: 0 10px 40px rgba(0,0,0,0.1); animation: fadeIn .4s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    h1 { margin:0; font-size:26px; font-weight:700; color:#1e293b; text-align:center; }
+    p.muted { color:#64748b; font-size:14px; margin-bottom:15px; text-align:center; }
+    .row { display:flex; gap:10px; margin:10px 0; }
+    input[type=text] { flex:1; padding:12px; border-radius:12px; border:1px solid #cbd5e1; background:#f8fafc; font-size:15px; }
+    button { background:#2563eb; border:0; padding:12px 16px; font-size:15px; border-radius:12px; color:white; cursor:pointer; transition:.2s; font-weight:600; }
+    button:hover { background:#1d4ed8; }
+    textarea { width:100%; height:250px; padding:15px; border-radius:14px; border:1px solid #cbd5e1; resize:vertical; font-size:15px; outline:none; background:#f8fafc; }
+    .link { background:#e0f2fe; border:1px dashed #7dd3fc !important; color:#0369a1; font-weight:600; }
+    .section-title { font-weight:600; margin:5px 0; color:#334155; }
+    .tag { display:inline-block; background:#e2e8f0; padding:4px 8px; border-radius:8px; font-size:12px; color:#475569; margin-top:5px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Real-Time Yozish Havolasi</h1>
+    <p class="muted">Havola yarating → boshqa odamga yuboring → ular yozsa, sizda real vaqt rejimida ko'rinadi.</p><div id="creator" style="display:none">
+  <div class="row">
+    <button id="createBtn">Yangi havola yarat</button>
+    <input id="roomInput" type="text" placeholder="Room ID (ixtiyoriy)" />
+  </div>
+
+  <div class="section-title">Ulashish uchun havola</div>
+  <div class="row">
+    <input id="shareLink" type="text" readonly />
+    <button id="copyBtn">Copy</button>
+  </div>
+
+  <div class="section-title">Guest yozuvi (faqat ko'rish)</div>
+  <textarea id="hostView" readonly placeholder="Guest yozsa shu yerda ko'rinadi..."></textarea>
+</div>
+
+<div id="guest" style="display:none">
+  <div class="tag" id="roomLabel"></div>
+  <p class="muted">Siz guest sifatida kirdingiz. Yozganlaringiz host tomonda ko'rinadi.</p>
+
+  <div class="section-title">Yozing:</div>
+  <textarea id="guestInput" placeholder="Yozing, host ko‘radi..."></textarea>
+
+  <div class="row" style="margin-top:10px">
+    <button id="leaveBtn" style="background:#64748b">Orqaga</button>
+  </div>
+</div>
+
+<p class="muted">Firebase Realtime Database orqali ishlaydi.</p>
+
+  </div><script type="module">
+  const firebaseConfig = {
+    apiKey: "AIzaSyByzk6WsdDkMVzyYWaDcCAxFkmxUy5jWmY",
+    authDomain: "chat-gpt-c8b9c.firebaseapp.com",
+    databaseURL: "https://chat-gpt-c8b9c-default-rtdb.firebaseio.com",
+    projectId: "chat-gpt-c8b9c",
+    storageBucket: "chat-gpt-c8b9c.firebasestorage.app",
+    messagingSenderId: "767075771167",
+    appId: "1:767075771167:web:09fb2ec663a21789f8062a"
+  };
+
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-app.js";
+  import { getDatabase, ref, onValue, set } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-database.js";
+
+  const app = initializeApp(firebaseConfig);
+  const db = getDatabase(app);
+
+  const creator = document.getElementById('creator');
+  const guest = document.getElementById('guest');
+  const createBtn = document.getElementById('createBtn');
+  const roomInput = document.getElementById('roomInput');
+  const shareLink = document.getElementById('shareLink');
+  const copyBtn = document.getElementById('copyBtn');
+  const hostView = document.getElementById('hostView');
+  const guestInput = document.getElementById('guestInput');
+  const leaveBtn = document.getElementById('leaveBtn');
+  const roomLabel = document.getElementById('roomLabel');
+
+  const params = new URLSearchParams(location.search);
+  const roomParam = params.get('room');
+
+  if (roomParam) {
+    guest.style.display = 'block';
+    roomLabel.textContent = "Room: " + roomParam;
+    setupGuest(roomParam);
+  } else {
+    creator.style.display = 'block';
+    setupCreator();
+  }
+
+  function setupCreator(){
+    createBtn.addEventListener('click', async ()=>{
+      let id = roomInput.value.trim() || randomId(8);
+      await set(ref(db,'rooms/'+id),{ text:"" });
+
+      const url = location.origin + location.pathname + "?room=" + encodeURIComponent(id);
+      shareLink.value = url;
+      shareLink.classList.add('link');
+
+      onValue(ref(db,'rooms/'+id+'/text'), snap=>{
+        hostView.value = snap.val() || "";
+      });
+    });
+
+    copyBtn.addEventListener('click',()=>{
+      shareLink.select();
+      document.execCommand('copy');
+      copyBtn.textContent="Copied!";
+      setTimeout(()=>copyBtn.textContent="Copy",1200);
+    });
+  }
+
+  function setupGuest(room){
+    const textRef = ref(db,'rooms/'+room+'/text');
+    onValue(textRef,snap=>{
+      const v = snap.val() || "";
+      if(document.activeElement!==guestInput) guestInput.value = v;
+    });
+
+    guestInput.addEventListener('input',()=>{
+      set(textRef, guestInput.value);
+    });
+
+    leaveBtn.addEventListener('click',()=>{
+      location.href = location.pathname;
+    });
+  }
+
+  function randomId(len){
+    const c="abcdefghijklmnopqrstuvwxyz0123456789";
+    let s="";
+    for(let i=0;i<len;i++) s += c[Math.floor(Math.random()*c.length)];
+    return s;
+  }
+</script></body>
+</html>
